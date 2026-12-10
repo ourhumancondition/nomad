@@ -143,6 +143,12 @@ class _GapTile extends StatelessWidget {
                     ),
                     child: Text('Already ${countryName(drive.toCountry)}'),
                   ),
+                  OutlinedButton(
+                    key: Key('drive-incorrect-${drive.id}'),
+                    onPressed: () =>
+                        showWhereInsteadDialog(context, controller, drive),
+                    child: const Text('Incorrect'),
+                  ),
                 ],
               ),
             ],

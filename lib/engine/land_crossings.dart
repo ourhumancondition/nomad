@@ -327,6 +327,65 @@ Stay landCrossingStay({
   );
 }
 
+/// One confirmed stretch inside a drive gap. The stays on either side are
+/// left as they are.
+class GapSlice {
+  const GapSlice({
+    required this.countryCode,
+    required this.start,
+    required this.end,
+  });
+
+  final String countryCode;
+  final LocalDate start;
+  final LocalDate end;
+}
+
+/// Why [slices] cannot be saved over [gap], or null when they cover it.
+///
+/// The slices must meet, must not overlap, and must cover every blank day.
+String? gapSliceProblem(DriveGap gap, List<GapSlice> slices) {
+  if (slices.isEmpty) return 'Choose a country for these days.';
+  final ordered = [...slices]..sort((a, b) => a.start.compareTo(b.start));
+  if (ordered.first.start != gap.gapStart || ordered.last.end != gap.gapEnd) {
+    return 'Cover every blank day.';
+  }
+  LocalDate? previousEnd;
+  for (final slice in ordered) {
+    if (!RegExp(r'^[A-Z]{2}$').hasMatch(slice.countryCode)) {
+      return 'Choose a country for each stretch.';
+    }
+    if (slice.end < slice.start) return 'A stretch ends before it starts.';
+    if (slice.start < gap.gapStart || slice.end > gap.gapEnd) {
+      return 'Stay inside the blank days.';
+    }
+    if (previousEnd != null && slice.start != previousEnd.addDays(1)) {
+      return 'The stretches need to meet, with no blank day and no overlap.';
+    }
+    previousEnd = slice.end;
+  }
+  return null;
+}
+
+/// Confirmed wake-up stays for the blank days. Existing stays are not copied.
+List<Stay> staysForGapSlices(DriveGap gap, List<GapSlice> slices) {
+  return [
+    for (final slice in slices)
+      Stay(
+        id: '',
+        countryCode: slice.countryCode,
+        start: slice.start,
+        end: slice.end,
+        role: PresenceRole.primary,
+        evidenceStatus: 'confirmed',
+        inference: InferenceKind.none,
+        phase: TripPhase.actual,
+        timezone: _zone(gap.laterTimezone),
+        source: RecordSource.manual,
+      ),
+  ];
+}
+
 /// Remembers that this stretch is not a drive, without counting the days.
 Stay landDismissalStay(DriveGap gap) {
   return Stay(

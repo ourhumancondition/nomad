@@ -39,6 +39,16 @@ String driveSettlementSentence(DriveSettlement plan, {LocalDate? today}) {
   return '$lead. The drive on ${shortDate(plan.crossingDate)} is saved.$tail';
 }
 
+String gapFillSentence(List<GapSlice> slices, {LocalDate? today}) {
+  final parts = [
+    for (final slice in slices)
+      '${shortRange(slice.start, slice.end)} as ${countryName(slice.countryCode)}',
+  ];
+  final future = today != null && slices.any((slice) => slice.end > today);
+  final tail = future ? ' Days after today stay out of the total.' : '';
+  return 'Counts ${_and(parts)}.$tail';
+}
+
 String landMarkerTitle(Stay stay) {
   final crossing = parseLandCrossing(stay);
   if (crossing != null) {

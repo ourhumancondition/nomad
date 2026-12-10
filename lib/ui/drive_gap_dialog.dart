@@ -8,7 +8,6 @@ import '../engine/today_presence.dart';
 import '../state/app_controller.dart';
 import 'format.dart';
 import 'review_copy.dart';
-import 'stay_editor.dart';
 import 'today_actions.dart';
 
 String? originForDrive(AppController controller) {
@@ -57,7 +56,7 @@ Future<void> promptForDriveGapAfterSave(
     today: controller.clock(),
   );
   if (gap == null || !context.mounted) return;
-  await showDriveGapDialog(
+  await showGapChoiceDialog(
     context,
     controller,
     gap,
@@ -92,7 +91,6 @@ Future<void> offerDriveGapBetween(
   required String from,
   required String to,
   String? intro,
-  LocalDate? initialDate,
 }) async {
   for (final gap in driveGaps(
     stays: controller.stays,
@@ -101,14 +99,13 @@ Future<void> offerDriveGapBetween(
   )) {
     if (gap.fromCountry != from || gap.toCountry != to) continue;
     if (!context.mounted) return;
-    await showDriveGapDialog(
+    await showGapChoiceDialog(
       context,
       controller,
       gap,
       intro:
           intro ??
           'You were in ${countryName(from)}, then ${countryName(to)}. The days between have no flight.',
-      initialDate: initialDate,
     );
     return;
   }
@@ -149,69 +146,34 @@ Future<void> applyDriveChoice(
   _showResult(messenger, result, settled: result.summary != null);
 }
 
-Future<void> dismissDriveChoice(
+/// The four choices for a drive gap. Confirm opens the crossing-day dialog.
+/// Incorrect opens the country picker. Nothing is written until one is saved.
+Future<void> showGapChoiceDialog(
   BuildContext context,
   AppController controller,
-  DriveGap gap,
-) async {
-  final messenger = ScaffoldMessenger.of(context);
-  final result = await controller.dismissDriveGap(gap);
-  if (!context.mounted) return;
-  if (result.failure != null) {
-    messenger.showSnackBar(SnackBar(content: Text(result.failure!)));
-    return;
-  }
-  messenger.showSnackBar(
-    SnackBar(
-      content: const Text('Left those days unknown.'),
-      action: result.undo == null
-          ? null
-          : SnackBarAction(
-              label: 'Undo',
-              onPressed: () async {
-                final failure = await result.undo!.call();
-                if (failure != null) {
-                  messenger.showSnackBar(
-                    const SnackBar(content: Text('Couldn\'t undo that.')),
-                  );
-                }
-              },
-            ),
-    ),
+  DriveGap gap, {
+  String? intro,
+}) {
+  return showDialog<void>(
+    context: context,
+    builder: (context) =>
+        _GapChoiceDialog(controller: controller, gap: gap, intro: intro),
   );
 }
 
-Future<void> editDriveGapStay(
+/// Asks where he was for the blank days. Cancel closes it and writes nothing.
+///
+/// Returns true when the days were saved.
+Future<bool> showWhereInsteadDialog(
   BuildContext context,
   AppController controller,
   DriveGap gap,
 ) async {
-  Stay? later;
-  for (final stay in controller.stays) {
-    if (stay.id == gap.laterId) later = stay;
-  }
-  if (later == null) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('That stay is no longer there.')),
-    );
-    return;
-  }
-  final edited = await showStayEditor(
-    context,
-    existing: later,
-    statuses: controller.statuses,
+  final saved = await showDialog<bool>(
+    context: context,
+    builder: (context) => _WhereInsteadDialog(controller: controller, gap: gap),
   );
-  if (edited == null || !context.mounted) return;
-  final failure = await saveStayAndOfferGap(
-    context,
-    controller,
-    edited,
-    before: later,
-  );
-  if (failure != null && context.mounted) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(failure)));
-  }
+  return saved == true;
 }
 
 void _showResult(
@@ -387,6 +349,372 @@ class _DriveGapDialogState extends State<_DriveGapDialog> {
         TextButton(
           onPressed: busy ? null : () => Navigator.of(context).pop(),
           child: const Text('Not now'),
+        ),
+      ],
+    );
+  }
+}
+
+class _GapChoiceDialog extends StatefulWidget {
+  const _GapChoiceDialog({
+    required this.controller,
+    required this.gap,
+    this.intro,
+  });
+
+  final AppController controller;
+  final DriveGap gap;
+  final String? intro;
+
+  @override
+  State<_GapChoiceDialog> createState() => _GapChoiceDialogState();
+}
+
+class _GapChoiceDialogState extends State<_GapChoiceDialog> {
+  bool busy = false;
+
+  Future<void> _settle(LocalDate date) async {
+    if (busy) return;
+    setState(() => busy = true);
+    final result = await widget.controller.settleDriveGap(
+      widget.gap,
+      crossingDate: date,
+    );
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.of(context).pop();
+    _showResult(messenger, result, settled: result.summary != null);
+  }
+
+  Future<void> _confirm() async {
+    await showDriveGapDialog(context, widget.controller, widget.gap);
+    if (!mounted) return;
+    final gone = !driveGaps(
+      stays: widget.controller.stays,
+      flights: widget.controller.flights,
+      today: widget.controller.clock(),
+    ).any((gap) => gap.id == widget.gap.id);
+    if (gone) Navigator.of(context).pop();
+  }
+
+  Future<void> _incorrect() async {
+    final saved = await showWhereInsteadDialog(
+      context,
+      widget.controller,
+      widget.gap,
+    );
+    if (saved && mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final gap = widget.gap;
+    final from = countryName(gap.fromCountry);
+    final to = countryName(gap.toCountry);
+    return AlertDialog(
+      key: const Key('gap-prompt'),
+      title: Text('Days between $from and $to'),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (widget.intro != null) ...[
+                Text(widget.intro!),
+                const SizedBox(height: 8),
+              ],
+              Text(driveGapSentence(gap)),
+              const SizedBox(height: 8),
+              const Text(
+                'Nothing is counted until you choose. Closing this leaves the blank days for later.',
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                key: const Key('drive-still-country'),
+                onPressed: busy ? null : () => _settle(gap.laterStart),
+                child: Text('Still $from'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                key: const Key('drive-already-country'),
+                onPressed: busy ? null : () => _settle(gap.gapStart),
+                child: Text('Already $to'),
+              ),
+              const SizedBox(height: 8),
+              FilledButton(
+                key: const Key('gap-prompt-confirm'),
+                onPressed: busy ? null : _confirm,
+                child: const Text('Confirm'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                key: const Key('gap-prompt-incorrect'),
+                onPressed: busy ? null : _incorrect,
+                child: const Text('Incorrect'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Stretch {
+  _Stretch({required this.start, required this.end});
+
+  LocalDate start;
+  LocalDate end;
+  String country = '';
+
+  int get length => end.differenceInDays(start) + 1;
+}
+
+class _WhereInsteadDialog extends StatefulWidget {
+  const _WhereInsteadDialog({required this.controller, required this.gap});
+
+  final AppController controller;
+  final DriveGap gap;
+
+  @override
+  State<_WhereInsteadDialog> createState() => _WhereInsteadDialogState();
+}
+
+class _WhereInsteadDialogState extends State<_WhereInsteadDialog> {
+  late final List<_Stretch> stretches;
+  final TextEditingController search = TextEditingController();
+  int active = 0;
+  bool busy = false;
+  String? problem;
+
+  @override
+  void initState() {
+    super.initState();
+    final gap = widget.gap;
+    stretches = [_Stretch(start: gap.gapStart, end: gap.gapEnd)];
+  }
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  List<String> get _matches {
+    final query = search.text.trim().toLowerCase();
+    if (query.isEmpty) return const [];
+    final matches = [
+      for (final entry in countryNames.entries)
+        if (entry.key.toLowerCase().contains(query) ||
+            entry.value.toLowerCase().contains(query))
+          entry.key,
+    ];
+    int rank(String code) {
+      final name = countryName(code).toLowerCase();
+      if (code.toLowerCase() == query || name == query) return 0;
+      if (name.startsWith(query) || code.toLowerCase().startsWith(query)) {
+        return 1;
+      }
+      return 2;
+    }
+
+    matches.sort((a, b) {
+      final byRank = rank(a).compareTo(rank(b));
+      if (byRank != 0) return byRank;
+      return countryName(a).compareTo(countryName(b));
+    });
+    return matches.take(6).toList();
+  }
+
+  void _choose(String code) {
+    setState(() {
+      stretches[active].country = code;
+      problem = null;
+      search.clear();
+    });
+  }
+
+  void _split(int index) {
+    final stretch = stretches[index];
+    if (stretch.length < 2) return;
+    final cut = stretch.start.addDays(stretch.length ~/ 2);
+    final end = stretch.end;
+    setState(() {
+      stretch.end = cut.addDays(-1);
+      stretches.insert(index + 1, _Stretch(start: cut, end: end));
+      active = index + 1;
+      problem = null;
+    });
+  }
+
+  Future<void> _moveSplit(int index) async {
+    final left = stretches[index];
+    final right = stretches[index + 1];
+    final first = left.start.addDays(1);
+    final last = right.end;
+    final current = right.start;
+    final choice = await showDatePicker(
+      context: context,
+      helpText: 'First day of the next country',
+      initialDate: DateTime(current.year, current.month, current.day),
+      firstDate: DateTime(first.year, first.month, first.day),
+      lastDate: DateTime(last.year, last.month, last.day),
+    );
+    if (choice == null) return;
+    final date = LocalDate(choice.year, choice.month, choice.day);
+    setState(() {
+      left.end = date.addDays(-1);
+      right.start = date;
+    });
+  }
+
+  Future<void> _save() async {
+    if (busy) return;
+    final slices = [
+      for (final stretch in stretches)
+        GapSlice(
+          countryCode: stretch.country,
+          start: stretch.start,
+          end: stretch.end,
+        ),
+    ];
+    final invalid = gapSliceProblem(widget.gap, slices);
+    if (invalid != null) {
+      setState(() => problem = invalid);
+      return;
+    }
+    setState(() => busy = true);
+    final result = await widget.controller.saveGapCountries(widget.gap, slices);
+    if (!mounted) return;
+    if (result.failure != null) {
+      setState(() {
+        busy = false;
+        problem = result.failure;
+      });
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    final today = widget.controller.clock();
+    Navigator.of(context).pop(true);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(gapFillSentence(slices, today: today)),
+        action: result.undo == null
+            ? null
+            : SnackBarAction(
+                label: 'Undo',
+                onPressed: () async {
+                  final failure = await result.undo!.call();
+                  if (failure != null) {
+                    messenger.showSnackBar(
+                      const SnackBar(content: Text('Couldn\'t undo that.')),
+                    );
+                  }
+                },
+              ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final gap = widget.gap;
+    final matches = _matches;
+    return AlertDialog(
+      key: const Key('instead-dialog'),
+      title: const Text('Where were you instead?'),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${shortRange(gap.gapStart, gap.gapEnd)} will count when you save. Cancel changes nothing. The stays on either side are not edited.',
+              ),
+              const SizedBox(height: 12),
+              for (var i = 0; i < stretches.length; i++) ...[
+                ListTile(
+                  key: Key('instead-slice-$i'),
+                  contentPadding: EdgeInsets.zero,
+                  selected: i == active,
+                  title: Text(
+                    stretches[i].country.isEmpty
+                        ? 'Choose a country'
+                        : countryName(stretches[i].country),
+                  ),
+                  subtitle: Text(
+                    shortRange(stretches[i].start, stretches[i].end),
+                  ),
+                  onTap: () => setState(() => active = i),
+                  trailing: stretches[i].length < 2
+                      ? null
+                      : TextButton(
+                          key: Key('instead-split-$i'),
+                          onPressed: busy ? null : () => _split(i),
+                          child: const Text('Split'),
+                        ),
+                ),
+                if (i + 1 < stretches.length)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      key: Key('instead-boundary-$i'),
+                      onPressed: busy ? null : () => _moveSplit(i),
+                      child: Text(
+                        'Next country starts ${shortDate(stretches[i + 1].start)}',
+                      ),
+                    ),
+                  ),
+              ],
+              const SizedBox(height: 8),
+              Text(
+                stretches.length == 1
+                    ? 'Search for the country for the whole stretch. Split if you were in more than one.'
+                    : 'Search, then tap a stretch to set its country.',
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                key: const Key('instead-search'),
+                controller: search,
+                decoration: InputDecoration(
+                  labelText: stretches[active].country.isEmpty
+                      ? 'Country'
+                      : 'Country for ${shortRange(stretches[active].start, stretches[active].end)}',
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              for (final code in matches)
+                ListTile(
+                  key: Key('instead-option-$code'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('${countryFlag(code)} ${countryName(code)}'),
+                  onTap: () => _choose(code),
+                ),
+              if (problem != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  problem!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const Key('instead-cancel'),
+          onPressed: busy ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('instead-save'),
+          onPressed: busy ? null : _save,
+          child: const Text('Save'),
         ),
       ],
     );

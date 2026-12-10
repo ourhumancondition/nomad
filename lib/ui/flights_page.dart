@@ -72,7 +72,7 @@ class _FlightsPageState extends State<FlightsPage> {
         ),
         const SizedBox(height: 8),
         const Text(
-          'Flights, stays, and drives that are not in the day total yet. Confirm adds the days. Not right leaves them out. A drive stays out until you pick the day you crossed.',
+          'Flights, stays, and drives that are not in the day total yet. Confirm adds the days. On a flight or a guessed stay, Incorrect leaves that record out. On a drive, Incorrect asks where you were, and saving counts those days.',
         ),
         const SizedBox(height: 4),
         const Text(
@@ -346,9 +346,9 @@ class _DriveGapCardState extends State<_DriveGapCard> {
             const SizedBox(height: 8),
             Text(driveGapSentence(gap), key: Key('drive-sentence-${gap.id}')),
             const SizedBox(height: 8),
-            const Text(
-              'These days stay out of the total until you choose. Confirm picks the day you crossed. The other two buttons give the whole stretch to one country.',
-              style: TextStyle(fontWeight: FontWeight.w600),
+            Text(
+              'These days stay out of the total until you choose. Still $from or Already $to gives the whole stretch to one country. Confirm picks the day you crossed. Incorrect asks where you were instead, and saving counts those days.',
+              style: const TextStyle(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
             Wrap(
@@ -374,16 +374,9 @@ class _DriveGapCardState extends State<_DriveGapCard> {
                   child: Text('Already $to'),
                 ),
                 OutlinedButton(
-                  key: Key('drive-dismiss-${gap.id}'),
-                  onPressed: busy ? null : _dismiss,
-                  child: const Text('Not right'),
-                ),
-                OutlinedButton(
-                  key: Key('drive-edit-${gap.id}'),
-                  onPressed: busy
-                      ? null
-                      : () => editDriveGapStay(context, widget.controller, gap),
-                  child: const Text('Edit'),
+                  key: Key('drive-incorrect-${gap.id}'),
+                  onPressed: busy ? null : _incorrect,
+                  child: const Text('Incorrect'),
                 ),
               ],
             ),
@@ -400,10 +393,10 @@ class _DriveGapCardState extends State<_DriveGapCard> {
     if (mounted) setState(() => busy = false);
   }
 
-  Future<void> _dismiss() async {
+  Future<void> _incorrect() async {
     if (busy) return;
     setState(() => busy = true);
-    await dismissDriveChoice(context, widget.controller, widget.gap);
+    await showWhereInsteadDialog(context, widget.controller, widget.gap);
     if (mounted) setState(() => busy = false);
   }
 }
@@ -477,7 +470,7 @@ class _FlightCardState extends State<_FlightCard> {
             keepOut: keepOut,
           )
         : flight.reviewState == FlightReviewState.rejected
-        ? 'You marked this as not right. It stays out of the total.'
+        ? 'You marked this as incorrect. It stays out of the total.'
         : 'Already checked.';
     return Card(
       key: Key('flight-card-${flight.id}'),
@@ -556,7 +549,7 @@ class _FlightCardState extends State<_FlightCard> {
                   OutlinedButton(
                     key: Key('dismiss-flight-${flight.id}'),
                     onPressed: busy ? null : () => _reject(context),
-                    child: const Text('Not right'),
+                    child: const Text('Incorrect'),
                   ),
                   OutlinedButton(
                     key: Key('edit-${flight.id}'),
@@ -735,7 +728,7 @@ class _StayCardState extends State<_StayCard> {
                 OutlinedButton(
                   key: Key('dismiss-stay-${stay.id}'),
                   onPressed: busy ? null : () => _dismiss(context),
-                  child: const Text('Not right'),
+                  child: const Text('Incorrect'),
                 ),
                 OutlinedButton(
                   key: Key('edit-stay-${stay.id}'),

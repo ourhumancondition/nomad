@@ -878,6 +878,59 @@ class AppController extends ChangeNotifier {
     );
   }
 
+  /// Fills the blank days with confirmed stays and does not edit other records.
+  ///
+  /// This is the "where were you instead" save. The stays on either side of
+  /// the gap are left as stored. Flights are not touched.
+  Future<DriveWriteResult> saveGapCountries(
+    DriveGap gap,
+    List<GapSlice> slices,
+  ) async {
+    if (!canEdit) {
+      return const DriveWriteResult(
+        failure:
+            'Open the example dataset or a per-user database before saving.',
+      );
+    }
+    final problem = gapSliceProblem(gap, slices);
+    if (problem != null) return DriveWriteResult(failure: problem);
+    final rows = staysForGapSlices(gap, slices);
+    for (final row in rows) {
+      final invalid = validateStay(row);
+      if (invalid != null) return DriveWriteResult(failure: invalid);
+    }
+
+    final undoSteps = <Future<String?> Function()>[];
+    Future<String?> undoAll() async {
+      String? first;
+      for (final step in undoSteps.reversed) {
+        final failure = await step();
+        first ??= failure;
+      }
+      return first;
+    }
+
+    Future<DriveWriteResult> fail(String failure) async {
+      final undoFailure = await undoAll();
+      if (undoFailure == null) return DriveWriteResult(failure: failure);
+      return DriveWriteResult(failure: '$failure $undoFailure');
+    }
+
+    for (final row in rows) {
+      final before = stays.map((item) => item.id).toSet();
+      final failure = await saveStay(row);
+      if (failure != null) return fail(failure);
+      final created = stays
+          .where((item) => item.id.isNotEmpty && !before.contains(item.id))
+          .toList();
+      if (created.length == 1) {
+        final id = created.single.id;
+        undoSteps.add(() => deleteStay(id));
+      }
+    }
+    return DriveWriteResult(undo: undoSteps.isEmpty ? null : undoAll);
+  }
+
   /// Leaves the blank days unknown and stops offering this stretch as a drive.
   Future<DriveWriteResult> dismissDriveGap(DriveGap gap) async {
     final existing = _stayByExternalId(gap.dismissalId);

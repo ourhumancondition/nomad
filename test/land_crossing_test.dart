@@ -419,6 +419,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Drive from Canada to United States'), findsOneWidget);
+    expect(find.text('Incorrect'), findsOneWidget);
+    expect(find.text('Edit'), findsNothing);
     expect(
       find.textContaining(
         'You were in Canada through 10 Jan 2026. The next stay is United States, from 20 Jan 2026.',
@@ -454,6 +456,161 @@ void main() {
     expect(
       find.byKey(const Key('drive-card-drive:CA:US:2026-01-11:2026-01-19')),
       findsNothing,
+    );
+  });
+
+  test('filling the gap counts a third country and leaves the stays', () async {
+    final controller = AppController(clock: () => today)..openExample();
+    final canada = stay(
+      id: 'ca',
+      country: 'CA',
+      start: '2026-01-01',
+      end: '2026-01-10',
+    );
+    final united = stay(
+      id: 'us',
+      country: 'US',
+      start: '2026-01-20',
+      end: '2026-01-25',
+      externalId: 'sheet-us',
+    );
+    controller.stays = [canada, united];
+    controller.flights = [];
+    final gap = driveGaps(
+      stays: controller.stays,
+      flights: controller.flights,
+      today: today,
+    ).single;
+    expect(
+      gapSliceProblem(gap, [
+        GapSlice(
+          countryCode: 'MX',
+          start: LocalDate.parse('2026-01-12'),
+          end: LocalDate.parse('2026-01-19'),
+        ),
+      ]),
+      isNotNull,
+    );
+    final slices = [
+      GapSlice(
+        countryCode: 'MX',
+        start: LocalDate.parse('2026-01-11'),
+        end: LocalDate.parse('2026-01-14'),
+      ),
+      GapSlice(
+        countryCode: 'FR',
+        start: LocalDate.parse('2026-01-15'),
+        end: LocalDate.parse('2026-01-19'),
+      ),
+    ];
+    expect(gapSliceProblem(gap, slices), isNull);
+    final result = await controller.saveGapCountries(gap, slices);
+    expect(result.failure, isNull);
+    expect(
+      controller.stays.singleWhere((item) => item.id == 'ca').end,
+      canada.end,
+    );
+    expect(
+      controller.stays.singleWhere((item) => item.id == 'us').start,
+      united.start,
+    );
+    expect(
+      controller.stays.singleWhere((item) => item.id == 'us').externalId,
+      'sheet-us',
+    );
+    final mexico = controller.stays.singleWhere(
+      (item) => item.countryCode == 'MX',
+    );
+    expect(mexico.evidenceStatus, 'confirmed');
+    expect(mexico.inference, InferenceKind.none);
+    expect(mexico.phase, TripPhase.actual);
+    expect(mexico.role, PresenceRole.primary);
+    expect(controller.tally.primaryDays['MX'], 4);
+    expect(controller.tally.primaryDays['FR'], 5);
+    expect(controller.tally.primaryDays['CA'], 10);
+    expect(controller.stays.where(isLandCrossing), isEmpty);
+    expect(
+      driveGaps(
+        stays: controller.stays,
+        flights: controller.flights,
+        today: today,
+      ),
+      isEmpty,
+    );
+  });
+
+  testWidgets('Incorrect asks where he was and Cancel changes nothing', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 2200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controller = AppController(clock: () => today)..openExample();
+    controller.stays = [
+      stay(id: 'ca', country: 'CA', start: '2026-01-01', end: '2026-01-10'),
+      stay(
+        id: 'us',
+        country: 'US',
+        start: '2026-01-20',
+        end: '2026-01-25',
+        externalId: 'sheet-us',
+      ),
+    ];
+    controller.flights = [];
+    await tester.pumpWidget(
+      NomadicApp(controller: controller, initialSection: Section.flights),
+    );
+    await tester.pumpAndSettle();
+    final incorrect = find.byKey(
+      const Key('drive-incorrect-drive:CA:US:2026-01-11:2026-01-19'),
+    );
+    await tester.ensureVisible(incorrect);
+    await tester.tap(incorrect);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('instead-dialog')), findsOneWidget);
+    expect(find.text('Split'), findsOneWidget);
+    expect(find.text('Edit'), findsNothing);
+    await tester.tap(find.byKey(const Key('instead-cancel')));
+    await tester.pumpAndSettle();
+    expect(controller.stays, hasLength(2));
+    expect(
+      controller.stays.singleWhere((item) => item.id == 'ca').end,
+      LocalDate.parse('2026-01-10'),
+    );
+
+    await tester.tap(incorrect);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('instead-search')), 'MX');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('instead-option-MX')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('instead-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('instead-dialog')), findsNothing);
+    final mexico = controller.stays.singleWhere(
+      (item) => item.countryCode == 'MX',
+    );
+    expect(mexico.start, LocalDate.parse('2026-01-11'));
+    expect(mexico.end, LocalDate.parse('2026-01-19'));
+    expect(mexico.evidenceStatus, 'confirmed');
+    expect(
+      controller.stays.singleWhere((item) => item.id == 'ca').end,
+      LocalDate.parse('2026-01-10'),
+    );
+    expect(
+      controller.stays.singleWhere((item) => item.id == 'us').externalId,
+      'sheet-us',
+    );
+    expect(controller.tally.primaryDays['MX'], 9);
+    expect(
+      driveGaps(
+        stays: controller.stays,
+        flights: controller.flights,
+        today: today,
+      ),
+      isEmpty,
     );
   });
 
@@ -493,7 +650,12 @@ void main() {
     await tester.tap(find.text('Save the stay'));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('drive-dialog')), findsOneWidget);
+    expect(find.byKey(const Key('gap-prompt')), findsOneWidget);
+    expect(find.text('Still Canada'), findsOneWidget);
+    expect(find.text('Already United States'), findsOneWidget);
+    expect(find.text('Confirm'), findsOneWidget);
+    expect(find.text('Incorrect'), findsOneWidget);
+    expect(find.text('Edit'), findsNothing);
     expect(
       find.textContaining(
         'You were in Canada through 10 Jan 2026. The next stay is United States, from 20 Jan 2026.',
@@ -509,7 +671,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('drive-still-country')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('drive-dialog')), findsNothing);
+    expect(find.byKey(const Key('gap-prompt')), findsNothing);
     expect(
       controller.stays.singleWhere((item) => item.id == 'ca').end,
       LocalDate.parse('2026-01-19'),
@@ -600,6 +762,19 @@ void main() {
     );
     await tester.pumpAndSettle();
     await _capture(tester, 'drive-gap-review');
+    expect(find.text('Edit'), findsNothing);
+    await tester.tap(
+      find.byKey(
+        const Key('drive-incorrect-drive:CA:US:2026-01-11:2026-01-19'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('instead-dialog')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('instead-search')), 'Mexico');
+    await tester.pump();
+    await _capture(tester, 'drive-gap-instead');
+    await tester.tap(find.byKey(const Key('instead-cancel')));
+    await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(const Key('drive-confirm-drive:CA:US:2026-01-11:2026-01-19')),
     );
