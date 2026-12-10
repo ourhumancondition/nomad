@@ -1,14 +1,59 @@
 import '../data/airport_cities.dart';
 import '../data/countries.dart';
 import '../engine/flight_proposals.dart';
+import '../engine/land_crossings.dart';
 import '../engine/local_date.dart';
 import '../engine/models.dart';
 import '../engine/review_queue.dart';
 import 'format.dart';
 
 String reviewQueueSentence(int count) {
-  if (count == 1) return '1 flight or stay needs a check';
-  return '$count flights and stays need a check';
+  if (count == 1) return '1 thing needs a check';
+  return '$count things need a check';
+}
+
+String driveGapHeadline(DriveGap gap) =>
+    'Drive from ${countryName(gap.fromCountry)} to ${countryName(gap.toCountry)}';
+
+String driveGapSentence(DriveGap gap) {
+  final from = countryName(gap.fromCountry);
+  final to = countryName(gap.toCountry);
+  final noun = gap.days == 1 ? 'day' : 'days';
+  final verb = gap.days == 1 ? 'has' : 'have';
+  return 'You were in $from through ${shortDate(gap.earlierEnd)}. The next stay is $to, from ${shortDate(gap.laterStart)}. ${shortRange(gap.gapStart, gap.gapEnd)} (${gap.days} $noun) $verb no flight between them.';
+}
+
+String driveSettlementSentence(DriveSettlement plan, {LocalDate? today}) {
+  final parts = <String>[
+    if (plan.earlierDays != null)
+      '${shortRange(plan.earlierDays!.start, plan.earlierDays!.end)} as ${countryName(plan.fromCountry)}',
+    if (plan.laterDays != null)
+      '${shortRange(plan.laterDays!.start, plan.laterDays!.end)} as ${countryName(plan.toCountry)}',
+  ];
+  final lead = parts.isEmpty ? 'Saved the drive' : 'Counts ${_and(parts)}';
+  final future =
+      today != null &&
+      ((plan.earlierDays != null && plan.earlierDays!.end > today) ||
+          (plan.laterDays != null && plan.laterDays!.end > today));
+  final tail = future ? ' Days after today stay out of the total.' : '';
+  return '$lead. The drive on ${shortDate(plan.crossingDate)} is saved.$tail';
+}
+
+String landMarkerTitle(Stay stay) {
+  final crossing = parseLandCrossing(stay);
+  if (crossing != null) {
+    return 'Drove from ${countryName(crossing.from)} to ${countryName(crossing.to)}';
+  }
+  if (isLandDismissal(stay)) return 'Not a drive';
+  return stay.role.label;
+}
+
+String landMarkerSubtitle(Stay stay) {
+  final crossing = parseLandCrossing(stay);
+  if (crossing != null) {
+    return '${shortDate(crossing.date)} · Drive · kept as a record of the crossing';
+  }
+  return '${shortRange(stay.start, stay.end)} · Left unknown';
 }
 
 String stayHeadline(Stay stay) {

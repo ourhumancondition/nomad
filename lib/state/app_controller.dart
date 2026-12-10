@@ -15,6 +15,7 @@ import '../engine/flight_proposals.dart';
 import '../engine/gmail_access.dart';
 import '../engine/gmail_fixtures.dart';
 import '../engine/gmail_receipts.dart';
+import '../engine/land_crossings.dart';
 import '../engine/local_date.dart';
 import '../engine/models.dart';
 import '../engine/review_queue.dart';
@@ -798,6 +799,136 @@ class AppController extends ChangeNotifier {
     return saveStay(stay.copyWith(evidenceStatus: 'unknown'));
   }
 
+  /// Writes a crossing the traveler just confirmed.
+  ///
+  /// Counting stays grow to cover their side of the gap. A stay that does
+  /// not count is left as stored, and those days are a new confirmed stay.
+  /// The drive itself is a non-counting marker. Flights are not touched.
+  Future<DriveWriteResult> settleDriveGap(
+    DriveGap gap, {
+    required LocalDate crossingDate,
+  }) async {
+    if (!canEdit) {
+      return const DriveWriteResult(
+        failure:
+            'Open the example dataset or a per-user database before saving.',
+      );
+    }
+    final plan = planDriveSettlement(
+      gap: gap,
+      crossingDate: crossingDate,
+      stays: stays,
+      rules: rules,
+      statuses: statuses,
+    );
+    if (plan == null) {
+      return const DriveWriteResult(
+        failure: 'Choose a day from the blank stretch through the first day of the next stay.',
+      );
+    }
+    for (final stay in plan.writes) {
+      final problem = validateStay(stay);
+      if (problem != null) return DriveWriteResult(failure: problem);
+    }
+
+    final undoSteps = <Future<String?> Function()>[];
+    Future<String?> undoAll() async {
+      String? first;
+      for (final step in undoSteps.reversed) {
+        final failure = await step();
+        first ??= failure;
+      }
+      return first;
+    }
+
+    Future<DriveWriteResult> fail(String failure) async {
+      final undoFailure = await undoAll();
+      if (undoFailure == null) return DriveWriteResult(failure: failure);
+      return DriveWriteResult(failure: '$failure $undoFailure');
+    }
+
+    for (final row in plan.writes) {
+      if (row.id.isEmpty) {
+        final before = stays.map((item) => item.id).toSet();
+        final failure = await saveStay(row);
+        if (failure != null) return fail(failure);
+        final created = stays
+            .where((item) => item.id.isNotEmpty && !before.contains(item.id))
+            .toList();
+        if (created.length == 1) {
+          final id = created.single.id;
+          undoSteps.add(() => deleteStay(id));
+        }
+        continue;
+      }
+      Stay? original;
+      for (final item in stays) {
+        if (item.id == row.id) original = item;
+      }
+      final failure = await saveStay(row);
+      if (failure != null) return fail(failure);
+      if (original != null) {
+        final snapshot = original;
+        undoSteps.add(() => saveStay(snapshot));
+      }
+    }
+    return DriveWriteResult(
+      summary: plan,
+      undo: undoSteps.isEmpty ? null : undoAll,
+    );
+  }
+
+  /// Leaves the blank days unknown and stops offering this stretch as a drive.
+  Future<DriveWriteResult> dismissDriveGap(DriveGap gap) async {
+    final existing = _stayByExternalId(gap.dismissalId);
+    if (existing != null) {
+      return const DriveWriteResult(summary: null, alreadySettled: true);
+    }
+    final stay = landDismissalStay(gap);
+    final problem = validateStay(stay);
+    if (problem != null) return DriveWriteResult(failure: problem);
+    final before = stays.map((item) => item.id).toSet();
+    final failure = await saveStay(stay);
+    if (failure != null) return DriveWriteResult(failure: failure);
+    final created = stays
+        .where((item) => item.id.isNotEmpty && !before.contains(item.id))
+        .toList();
+    Future<String?> Function()? undo;
+    if (created.length == 1) {
+      final id = created.single.id;
+      undo = () => deleteStay(id);
+    }
+    return DriveWriteResult(undo: undo, alreadySettled: true);
+  }
+
+  /// Stores a drive the traveler logged himself. The marker does not count.
+  Future<String?> recordLandCrossing({
+    required String fromCountry,
+    required String toCountry,
+    required LocalDate date,
+    String timezone = 'Etc/UTC',
+  }) {
+    if (!RegExp(r'^[A-Z]{2}$').hasMatch(fromCountry) ||
+        !RegExp(r'^[A-Z]{2}$').hasMatch(toCountry)) {
+      return Future.value('Choose a country on each side of the drive.');
+    }
+    if (fromCountry == toCountry) {
+      return Future.value('Pick the country you drove into.');
+    }
+    final stay = landCrossingStay(
+      from: fromCountry,
+      to: toCountry,
+      date: date,
+      timezone: timezone,
+    );
+    final existing = _stayByExternalId(stay.externalId);
+    return saveStay(
+      existing == null
+          ? stay
+          : stay.copyWith(id: existing.id, source: existing.source),
+    );
+  }
+
   /// Saves inferred between-flight stays. Does not change the counting rule
   /// and does not rewrite a stay the traveler entered.
   Future<String?> saveBetweenFlightPlan() async {
@@ -1216,6 +1347,26 @@ class AppController extends ChangeNotifier {
 }
 
 /// Outcome of [AppController.saveTodayStay].
+class DriveWriteResult {
+  const DriveWriteResult({
+    this.failure,
+    this.summary,
+    this.undo,
+    this.alreadySettled = false,
+  });
+
+  final String? failure;
+
+  /// The plan that was written, when the crossing was saved.
+  final DriveSettlement? summary;
+
+  /// Reverses the write. Null when nothing was written.
+  final Future<String?> Function()? undo;
+
+  /// True when the gap was only dismissed, or it was already dismissed.
+  final bool alreadySettled;
+}
+
 class TodayWriteResult {
   const TodayWriteResult({
     this.failure,

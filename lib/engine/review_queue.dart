@@ -1,25 +1,33 @@
 import 'day_engine.dart';
+import 'land_crossings.dart';
 import 'local_date.dart';
 import 'models.dart';
 
-/// A flight or stay that still needs a decision.
+/// A flight, stay, or drive gap that still needs a decision.
 ///
 /// Accepted flights stay in the archive. A stay is here when its evidence
-/// is `inferred`, including a planned stay. Building this list does not
-/// write anything.
+/// is `inferred`, including a planned stay. A drive gap is the days between
+/// two countries when no flight falls in that window. Building this list
+/// does not write anything.
 class ReviewEntry {
-  const ReviewEntry.flight(this.flight) : stay = null;
+  const ReviewEntry.flight(this.flight) : stay = null, driveGap = null;
 
-  const ReviewEntry.stay(this.stay) : flight = null;
+  const ReviewEntry.stay(this.stay) : flight = null, driveGap = null;
+
+  const ReviewEntry.drive(this.driveGap) : flight = null, stay = null;
 
   final FlightRecord? flight;
   final Stay? stay;
+  final DriveGap? driveGap;
 
   bool get isFlight => flight != null;
 
-  String get id => flight?.id ?? stay!.id;
+  bool get isDrive => driveGap != null;
 
-  LocalDate get date => flight?.depart.date ?? stay!.start;
+  String get id => flight?.id ?? stay?.id ?? driveGap!.id;
+
+  LocalDate get date =>
+      flight?.depart.date ?? stay?.start ?? driveGap!.gapStart;
 
   int get year => date.year;
 }
@@ -36,15 +44,21 @@ bool flightNeedsCheck(FlightRecord flight) =>
     flight.reviewState != FlightReviewState.accepted;
 
 /// Oldest first. A flight and a stay on the same day keep the flight first.
+///
+/// [today] drops a drive gap that starts after that date. Omit it to list
+/// every gap, including ones that are still ahead.
 List<ReviewEntry> reviewQueue({
   required Iterable<FlightRecord> flights,
   required Iterable<Stay> stays,
+  LocalDate? today,
 }) {
   final items = <ReviewEntry>[
     for (final flight in flights)
       if (flightNeedsCheck(flight)) ReviewEntry.flight(flight),
     for (final stay in stays)
       if (stayNeedsCheck(stay)) ReviewEntry.stay(stay),
+    for (final gap in driveGaps(stays: stays, flights: flights, today: today))
+      ReviewEntry.drive(gap),
   ];
   items.sort((a, b) {
     final byDate = a.date.compareTo(b.date);
@@ -54,7 +68,12 @@ List<ReviewEntry> reviewQueue({
     }
     if (a.flight != null) return -1;
     if (b.flight != null) return 1;
-    return a.stay!.id.compareTo(b.stay!.id);
+    if (a.stay != null && b.stay != null) {
+      return a.stay!.id.compareTo(b.stay!.id);
+    }
+    if (a.stay != null) return -1;
+    if (b.stay != null) return 1;
+    return a.driveGap!.id.compareTo(b.driveGap!.id);
   });
   return items;
 }
@@ -62,7 +81,8 @@ List<ReviewEntry> reviewQueue({
 int reviewQueueCount({
   required Iterable<FlightRecord> flights,
   required Iterable<Stay> stays,
-}) => reviewQueue(flights: flights, stays: stays).length;
+  LocalDate? today,
+}) => reviewQueue(flights: flights, stays: stays, today: today).length;
 
 List<int> reviewYears(Iterable<ReviewEntry> entries) {
   final years = entries.map((entry) => entry.year).toSet().toList()..sort();

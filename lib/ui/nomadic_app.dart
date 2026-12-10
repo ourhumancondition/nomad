@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../engine/review_queue.dart';
+import 'drive_gap_dialog.dart';
 import '../platform/browser_location.dart';
 import '../state/app_controller.dart';
 import 'calendar_page.dart';
@@ -19,7 +20,6 @@ import 'signup_page.dart';
 import 'stays_page.dart';
 import 'summary_page.dart';
 import 'theme.dart';
-import 'today_actions.dart';
 import 'today_banner.dart';
 import 'transfer_page.dart';
 import 'trips_page.dart';
@@ -177,6 +177,7 @@ class _Shell extends StatelessWidget {
         toCheck: reviewQueueCount(
           flights: controller.flights,
           stays: controller.stays,
+          today: controller.clock(),
         ),
       ),
       Section.missing => MissingPage(controller: controller, rolling: rolling),
@@ -273,7 +274,7 @@ class _Shell extends StatelessWidget {
                 country: offer,
                 presence: today,
                 saving: controller.busy,
-                onSet: () => saveTodayWithUndo(context, controller, offer),
+                onSet: () => saveTodayThenOfferGap(context, controller, offer),
                 onDismiss: controller.dismissConnectionOffer,
               ),
             ),

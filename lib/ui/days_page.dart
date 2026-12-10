@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../data/countries.dart';
+import '../engine/land_crossings.dart';
 import '../engine/review_queue.dart';
 import '../engine/today_presence.dart';
 import '../state/app_controller.dart';
 import 'country_presence.dart';
+import 'drive_gap_dialog.dart';
 import 'format.dart';
 import 'missing_page.dart';
 import 'review_copy.dart';
@@ -67,8 +69,52 @@ class _DaysPageState extends State<DaysPage> {
 
   Future<void> _save(String country, {String note = ''}) async {
     setState(() => _saving = true);
-    await saveTodayWithUndo(context, controller, country, note: note);
+    await saveTodayThenOfferGap(context, controller, country, note: note);
     if (mounted) setState(() => _saving = false);
+  }
+
+  Future<void> _drove(String origin) async {
+    final dest = await showDroveIntoDialog(context, from: origin);
+    if (dest == null || !mounted) return;
+    setState(() => _saving = true);
+    final wrote = await saveTodayWithUndo(context, controller, dest);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (!wrote) return;
+    final gap = driveGaps(
+      stays: controller.stays,
+      flights: controller.flights,
+      today: controller.clock(),
+    ).where((item) => item.fromCountry == origin && item.toCountry == dest);
+    if (gap.isNotEmpty) {
+      await showDriveGapDialog(
+        context,
+        controller,
+        gap.first,
+        intro:
+            'You drove into ${countryName(dest)} today. The days before that are still blank.',
+        initialDate: controller.clock(),
+      );
+      return;
+    }
+    final failure = await controller.recordLandCrossing(
+      fromCountry: origin,
+      toCountry: dest,
+      date: controller.clock(),
+    );
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    if (failure != null) {
+      messenger.showSnackBar(SnackBar(content: Text(failure)));
+      return;
+    }
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          'Saved the drive from ${countryName(origin)} to ${countryName(dest)}.',
+        ),
+      ),
+    );
   }
 
   Future<void> _elsewhere(TodayPresence today) async {
@@ -83,6 +129,7 @@ class _DaysPageState extends State<DaysPage> {
   @override
   Widget build(BuildContext context) {
     final today = controller.today;
+    final origin = originForDrive(controller);
     final Widget banner = controller.restoring
         ? const TodayBannerSkeleton()
         : TodayBanner(
@@ -91,6 +138,9 @@ class _DaysPageState extends State<DaysPage> {
             onConfirm: (code) => _save(code),
             onElsewhere: () => _elsewhere(today),
             onOpenConflicts: widget.onOpenStays,
+            onDrove: origin == null || today.status == TodayStatus.conflict
+                ? null
+                : () => _drove(origin),
           );
     final presence = summarizePresence(
       stays: controller.stays,
@@ -119,6 +169,7 @@ class _DaysPageState extends State<DaysPage> {
     final toCheck = reviewQueueCount(
       flights: controller.flights,
       stays: controller.stays,
+      today: controller.clock(),
     );
     final list = ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
@@ -454,8 +505,8 @@ class _HowCounted extends StatelessWidget {
       start: assumption.start,
       end: assumption.end,
     );
-    if (stay == null) return;
-    final failure = await controller.saveStay(stay);
+    if (stay == null || !context.mounted) return;
+    final failure = await saveStayAndOfferGap(context, controller, stay);
     if (failure != null && context.mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(failure)));

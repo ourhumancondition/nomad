@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../data/countries.dart';
 import '../engine/flight_archive.dart';
+import '../engine/land_crossings.dart';
+import '../engine/local_date.dart';
 import '../engine/models.dart';
 import '../engine/review_queue.dart';
 import '../platform/open_link.dart';
 import '../state/app_controller.dart';
+import 'drive_gap_dialog.dart';
 import 'flight_editor.dart';
 import 'review_copy.dart';
 import 'stay_editor.dart';
@@ -34,6 +38,7 @@ class _FlightsPageState extends State<FlightsPage> {
     final queue = reviewQueue(
       flights: controller.flights,
       stays: controller.stays,
+      today: controller.clock(),
     );
     final years = reviewYears(queue);
     final split = splitFlights(
@@ -67,7 +72,7 @@ class _FlightsPageState extends State<FlightsPage> {
         ),
         const SizedBox(height: 8),
         const Text(
-          'Flights and stays that are not in the day total yet. Confirm adds the days. Not right leaves them out.',
+          'Flights, stays, and drives that are not in the day total yet. Confirm adds the days. Not right leaves them out. A drive stays out until you pick the day you crossed.',
         ),
         const SizedBox(height: 4),
         const Text(
@@ -114,6 +119,8 @@ class _FlightsPageState extends State<FlightsPage> {
                       flight: entry.flight!,
                       onEdit: () => _editFlight(context, entry.flight),
                     )
+                  else if (entry.driveGap != null)
+                    _DriveGapCard(controller: controller, gap: entry.driveGap!)
                   else
                     _StayCard(
                       controller: controller,
@@ -243,7 +250,12 @@ class _FlightsPageState extends State<FlightsPage> {
       statuses: widget.controller.statuses,
     );
     if (edited == null || !context.mounted) return;
-    final failure = await widget.controller.saveStay(edited);
+    final failure = await saveStayAndOfferGap(
+      context,
+      widget.controller,
+      edited,
+      before: stay,
+    );
     if (failure != null && context.mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(failure)));
@@ -298,6 +310,101 @@ class _FlightsPageState extends State<FlightsPage> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(failure)));
     }
+  }
+}
+
+class _DriveGapCard extends StatefulWidget {
+  const _DriveGapCard({required this.controller, required this.gap});
+
+  final AppController controller;
+  final DriveGap gap;
+
+  @override
+  State<_DriveGapCard> createState() => _DriveGapCardState();
+}
+
+class _DriveGapCardState extends State<_DriveGapCard> {
+  bool busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final gap = widget.gap;
+    final from = countryName(gap.fromCountry);
+    final to = countryName(gap.toCountry);
+    return Card(
+      key: Key('drive-card-${gap.id}'),
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              driveGapHeadline(gap),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            Text(driveGapSentence(gap), key: Key('drive-sentence-${gap.id}')),
+            const SizedBox(height: 8),
+            const Text(
+              'These days stay out of the total until you choose. Confirm picks the day you crossed. The other two buttons give the whole stretch to one country.',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton(
+                  key: Key('drive-confirm-${gap.id}'),
+                  onPressed: busy
+                      ? null
+                      : () =>
+                            showDriveGapDialog(context, widget.controller, gap),
+                  child: const Text('Confirm'),
+                ),
+                OutlinedButton(
+                  key: Key('drive-still-${gap.id}'),
+                  onPressed: busy ? null : () => _apply(gap.laterStart),
+                  child: Text('Still $from'),
+                ),
+                OutlinedButton(
+                  key: Key('drive-already-${gap.id}'),
+                  onPressed: busy ? null : () => _apply(gap.gapStart),
+                  child: Text('Already $to'),
+                ),
+                OutlinedButton(
+                  key: Key('drive-dismiss-${gap.id}'),
+                  onPressed: busy ? null : _dismiss,
+                  child: const Text('Not right'),
+                ),
+                OutlinedButton(
+                  key: Key('drive-edit-${gap.id}'),
+                  onPressed: busy
+                      ? null
+                      : () => editDriveGapStay(context, widget.controller, gap),
+                  child: const Text('Edit'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _apply(LocalDate date) async {
+    if (busy) return;
+    setState(() => busy = true);
+    await applyDriveChoice(context, widget.controller, widget.gap, date);
+    if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> _dismiss() async {
+    if (busy) return;
+    setState(() => busy = true);
+    await dismissDriveChoice(context, widget.controller, widget.gap);
+    if (mounted) setState(() => busy = false);
   }
 }
 

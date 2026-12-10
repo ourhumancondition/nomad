@@ -127,9 +127,14 @@ void main() {
     final before = rows.map((item) => item.evidenceStatus).toList();
     final queue = reviewQueue(flights: tickets, stays: rows);
     expect(rows.map((item) => item.evidenceStatus), before);
-    expect(queue.map((item) => item.id), ['ph-plan', 'us', 'later']);
+    expect(queue.map((item) => item.id), [
+      'drive:PT:US:2026-01-11:2026-05-11',
+      'ph-plan',
+      'us',
+      'later',
+    ]);
     expect(reviewYears(queue), [2026]);
-    expect(reviewQueueCount(flights: tickets, stays: rows), 3);
+    expect(reviewQueueCount(flights: tickets, stays: rows), 4);
   });
 
   test(
@@ -346,7 +351,7 @@ void main() {
         NomadicApp(controller: controller, initialSection: Section.days),
       );
       await tester.pumpAndSettle();
-      expect(find.text('3 flights and stays need a check'), findsOneWidget);
+      expect(find.text('3 things need a check'), findsOneWidget);
       await tester.tap(find.byKey(const Key('open-review-queue')));
       await tester.pumpAndSettle();
 

@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../data/countries.dart';
+import '../engine/land_crossings.dart';
 import '../engine/models.dart';
 import '../state/app_controller.dart';
+import 'drive_gap_dialog.dart';
 import 'format.dart';
+import 'review_copy.dart';
 import 'stay_editor.dart';
 
 class StaysPage extends StatelessWidget {
@@ -52,13 +55,17 @@ class StaysPage extends StatelessWidget {
             Card(
               child: ListTile(
                 title: Text(
-                  stay.role == PresenceRole.primary ||
-                          stay.role == PresenceRole.layover
+                  isLandMarker(stay)
+                      ? landMarkerTitle(stay)
+                      : stay.role == PresenceRole.primary ||
+                            stay.role == PresenceRole.layover
                       ? countryLabel(stay.countryCode)
                       : stay.role.label,
                 ),
                 subtitle: Text(
-                  '${shortRange(stay.start, stay.end)} · ${stay.role.label} · ${stay.evidenceStatus} · ${stay.inference.label} · ${stay.phase.label}',
+                  isLandMarker(stay)
+                      ? landMarkerSubtitle(stay)
+                      : '${shortRange(stay.start, stay.end)} · ${stay.role.label} · ${stay.evidenceStatus} · ${stay.inference.label} · ${stay.phase.label}',
                 ),
                 trailing: Wrap(
                   spacing: 4,
@@ -88,7 +95,12 @@ class StaysPage extends StatelessWidget {
       statuses: controller.statuses,
     );
     if (edited == null || !context.mounted) return;
-    final failure = await controller.saveStay(edited);
+    final failure = await saveStayAndOfferGap(
+      context,
+      controller,
+      edited,
+      before: stay,
+    );
     if (failure != null && context.mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(failure)));

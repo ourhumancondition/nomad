@@ -128,6 +128,7 @@ class TodayBanner extends StatelessWidget {
     this.onConfirm,
     this.onElsewhere,
     this.onOpenConflicts,
+    this.onDrove,
     this.accentColor,
   });
 
@@ -138,6 +139,9 @@ class TodayBanner extends StatelessWidget {
   final ValueChanged<String>? onConfirm;
   final VoidCallback? onElsewhere;
   final VoidCallback? onOpenConflicts;
+
+  /// Logs a land crossing for today. Shown only when the caller has one.
+  final VoidCallback? onDrove;
 
   /// Optional per-country accent. Defaults to the app's country color.
   final Color? accentColor;
@@ -196,6 +200,14 @@ class TodayBanner extends StatelessWidget {
           style: buttonStyle,
           onPressed: saving ? null : onElsewhere,
           child: const Text('I\'m somewhere else'),
+        ),
+      if (onDrove != null)
+        TextButton.icon(
+          key: const Key('drove-today'),
+          style: buttonStyle,
+          onPressed: saving ? null : onDrove,
+          icon: const Icon(Icons.directions_car_outlined),
+          label: const Text('I drove across today'),
         ),
       if (presence.status == TodayStatus.conflict && onOpenConflicts != null)
         TextButton.icon(

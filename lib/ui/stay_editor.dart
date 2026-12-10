@@ -140,6 +140,7 @@ class _StayEditorState extends State<_StayEditor> {
             children: [
               DropdownButtonFormField<PresenceRole>(
                 initialValue: role,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Role'),
                 items: [
                   for (final value in PresenceRole.values)
@@ -167,6 +168,7 @@ class _StayEditorState extends State<_StayEditor> {
                   onSelected: (code) => country = code,
                   fieldViewBuilder: (context, controller, focus, onSubmit) {
                     return TextField(
+                      key: const Key('stay-country'),
                       controller: controller,
                       focusNode: focus,
                       decoration: const InputDecoration(labelText: 'Country'),
@@ -200,6 +202,7 @@ class _StayEditorState extends State<_StayEditor> {
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: evidenceValue,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Evidence status'),
                 items: [
                   for (final status in widget.statuses)
@@ -214,6 +217,7 @@ class _StayEditorState extends State<_StayEditor> {
               const SizedBox(height: 12),
               DropdownButtonFormField<InferenceKind>(
                 initialValue: inference,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Inference'),
                 items: [
                   for (final value in InferenceKind.values)
@@ -225,6 +229,7 @@ class _StayEditorState extends State<_StayEditor> {
               const SizedBox(height: 12),
               DropdownButtonFormField<TripPhase>(
                 initialValue: phase,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Phase'),
                 items: [
                   for (final value in TripPhase.values)
@@ -235,6 +240,7 @@ class _StayEditorState extends State<_StayEditor> {
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: timezone,
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Time zone of the dates',
                 ),

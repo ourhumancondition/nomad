@@ -65,7 +65,7 @@ void main() {
             ),
           )
           .data,
-      '7',
+      '10', // 7 flights and stays, plus 3 drive gaps in the example stays
     );
     await reveal(tester, find.text('Archived (8)'));
     expect(find.text('Archived (8)'), findsOneWidget);

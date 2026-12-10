@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'review_copy.dart';
 import 'section.dart';
 
 class RecordsPage extends StatelessWidget {
@@ -33,8 +34,8 @@ class RecordsPage extends StatelessWidget {
           key: const Key('open-flights'),
           title: 'To check',
           detail: toCheck == 0
-              ? 'Flights and stays that still need a decision.'
-              : '$toCheck flights and stays still need a decision.',
+              ? 'Flights, stays, and drives that still need a decision.'
+              : reviewQueueSentence(toCheck),
           badge: toCheck == 0 ? null : toCheck,
           onTap: () => onOpen(Section.flights),
         ),

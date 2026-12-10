@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../data/countries.dart';
+import '../engine/land_crossings.dart';
 import '../engine/local_date.dart';
 import '../engine/models.dart';
 import '../state/app_controller.dart';
 import 'country_presence.dart';
+import 'drive_gap_dialog.dart';
 import 'format.dart';
 import 'gap_facts.dart';
+import 'review_copy.dart';
 
 class MissingPage extends StatelessWidget {
   const MissingPage({
@@ -69,6 +72,7 @@ class _GapTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final range = tile.range;
+    final drive = _driveFor(controller, range);
     return Card(
       key: Key('missing-${range.start.iso}'),
       margin: const EdgeInsets.only(bottom: 12),
@@ -99,6 +103,47 @@ class _GapTile extends StatelessWidget {
               _FactBlock(
                 fact: fact,
                 id: '${fact.heading}-${range.start.iso}-${fact.countryCode}',
+              ),
+            ],
+            if (drive != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                driveGapSentence(drive),
+                key: Key('drive-missing-${drive.id}'),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton(
+                    key: Key('drive-confirm-${drive.id}'),
+                    onPressed: () =>
+                        showDriveGapDialog(context, controller, drive),
+                    child: const Text('Confirm'),
+                  ),
+                  OutlinedButton(
+                    key: Key('drive-still-${drive.id}'),
+                    onPressed: () => applyDriveChoice(
+                      context,
+                      controller,
+                      drive,
+                      drive.laterStart,
+                    ),
+                    child: Text('Still ${countryName(drive.fromCountry)}'),
+                  ),
+                  OutlinedButton(
+                    key: Key('drive-already-${drive.id}'),
+                    onPressed: () => applyDriveChoice(
+                      context,
+                      controller,
+                      drive,
+                      drive.gapStart,
+                    ),
+                    child: Text('Already ${countryName(drive.toCountry)}'),
+                  ),
+                ],
               ),
             ],
             const SizedBox(height: 12),
@@ -194,6 +239,18 @@ class _FactBlockState extends State<_FactBlock> {
   }
 }
 
+DriveGap? _driveFor(AppController controller, DateRange range) {
+  for (final gap in driveGaps(
+    stays: controller.stays,
+    flights: controller.flights,
+    today: controller.clock(),
+  )) {
+    if (range.end < gap.gapStart || range.start > gap.gapEnd) continue;
+    return gap;
+  }
+  return null;
+}
+
 List<FlightRecord> _flightsToConfirm(UnknownTile tile) {
   final flights = <FlightRecord>[];
   final seen = <String>{};
@@ -215,8 +272,8 @@ Future<void> _add(
     start: range.start,
     end: range.end,
   );
-  if (stay == null) return;
-  final failure = await controller.saveStay(stay);
+  if (stay == null || !context.mounted) return;
+  final failure = await saveStayAndOfferGap(context, controller, stay);
   if (failure != null && context.mounted) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(failure)));
@@ -236,7 +293,7 @@ Future<void> _saveSuggested(
     end: range.end,
   );
   final before = controller.stays.map((item) => item.id).toSet();
-  final failure = await controller.saveStay(stay);
+  final failure = await saveStayAndOfferGap(context, controller, stay);
   if (failure != null) {
     messenger
       ..clearSnackBars()

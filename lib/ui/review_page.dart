@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../data/countries.dart';
+import '../engine/land_crossings.dart';
 import '../engine/local_date.dart';
 import '../state/app_controller.dart';
+import 'drive_gap_dialog.dart';
 import 'format.dart';
 import 'stay_editor.dart';
 
@@ -61,12 +63,14 @@ class ReviewPage extends StatelessWidget {
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 8),
-        if (tally.excluded.isEmpty)
+        if (tally.excluded.where((item) => !isLandMarker(item.stay)).isEmpty)
           const Text(
             'Nothing in this window is waiting on an evidence or inference decision.',
           )
         else
-          for (final item in tally.excluded)
+          for (final item in tally.excluded.where(
+            (item) => !isLandMarker(item.stay),
+          ))
             _Row(
               title: item.stay.countryCode.isEmpty
                   ? item.stay.role.label
@@ -80,8 +84,13 @@ class ReviewPage extends StatelessWidget {
                   existing: item.stay,
                   statuses: controller.statuses,
                 );
-                if (edited == null) return;
-                final failure = await controller.saveStay(edited);
+                if (edited == null || !context.mounted) return;
+                final failure = await saveStayAndOfferGap(
+                  context,
+                  controller,
+                  edited,
+                  before: item.stay,
+                );
                 if (failure != null && context.mounted) {
                   ScaffoldMessenger.of(context)
                       .showSnackBar(SnackBar(content: Text(failure)));
@@ -103,10 +112,8 @@ class ReviewPage extends StatelessWidget {
       initialEnd: end,
       statuses: controller.statuses,
     );
-    if (edited == null) return;
-    final failure = await controller.saveStay(
-      edited.copyWith(evidenceStatus: edited.evidenceStatus),
-    );
+    if (edited == null || !context.mounted) return;
+    final failure = await saveStayAndOfferGap(context, controller, edited);
     if (failure != null && context.mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(failure)));
